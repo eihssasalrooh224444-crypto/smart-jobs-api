@@ -337,7 +337,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     rateLimit(`g:${ip}`, 300, 60_000);
     for (const r of routes) {
       if (r.method !== req.method) continue;
-      const m = url.pathname.match(r.re);
+      const m = (url.searchParams.get("__p") ?? url.pathname).match(r.re);
       if (!m) continue;
       rateLimit(`${r.method}${r.re.source}:${ip}`, r.limit, 60_000);
       const body = req.method === "GET" ? {} : await readBody(req);
