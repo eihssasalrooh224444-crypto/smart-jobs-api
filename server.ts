@@ -191,6 +191,36 @@ route("GET", "/api/jobs", async ({ query }) => {
   return sb(q, null);
 });
 
+// وظائف خارجية من RapidAPI (JSearch) - المفتاح يبقى في السيرفر فقط
+const extCache = new Map<string, { at: number; data: unknown }>();
+route("GET", "/api/external-jobs", async ({ query }) => {
+  const key = env("RAPIDAPI_KEY");
+  if (!key) throw new HttpError(503, "الخدمة غير مفعلة");
+  const q = (query.get("q") ?? "وظائف في الرياض").trim().slice(0, 100);
+  const hit = extCache.get(q);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.data; // كاش 6 ساعات لتوفير الطلبات
+  const url = "https://jsearch.p.rapidapi.com/search?" +
+    new URLSearchParams({ query: q, page: "1", num_pages: "1", country: "sa", language: "ar" });
+  const res = await fetch(url, {
+    headers: { "X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" },
+  });
+  if (!res.ok) throw new HttpError(502, "تعذر جلب الوظائف الخارجية");
+  const raw = (await res.json()) as { data?: any[] };
+  const data = (raw.data ?? []).slice(0, 20).map((j) => ({
+    id: String(j.job_id ?? ""),
+    title: j.job_title ?? "",
+    company: j.employer_name ?? "",
+    city: j.job_city ?? "",
+    description: String(j.job_description ?? "").slice(0, 400),
+    min_salary: j.job_min_salary ?? null,
+    max_salary: j.job_max_salary ?? null,
+    apply_link: j.job_apply_link ?? "",
+    source: j.job_publisher ?? "RapidAPI",
+  }));
+  extCache.set(q, { at: Date.now(), data });
+  return data;
+}, 10);
+
 // الوظائف مع نسبة التطابق للباحث
 route("GET", "/api/jobs/matched", async ({ req }) => {
   const u = await auth(req);
